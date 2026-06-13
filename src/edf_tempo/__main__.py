@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import argparse
 import os
-from datetime import date
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -26,18 +25,6 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("input_csv", type=Path, help="CSV Enedis 30 min")
     parser.add_argument("output_csv", type=Path, help="CSV enrichi à produire")
-    parser.add_argument(
-        "--start-date",
-        type=date.fromisoformat,
-        default=date(2021, 1, 1),
-        help="Début du calendrier Tempo à charger (défaut: 2021-01-01)",
-    )
-    parser.add_argument(
-        "--end-date",
-        type=date.fromisoformat,
-        default=date.today(),
-        help="Fin du calendrier Tempo (défaut: aujourd'hui)",
-    )
     return parser.parse_args(argv)
 
 
@@ -53,10 +40,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     credential = OAuthCredential(basic_auth_b64=basic_auth)
     api = EdfTempoApi.from_credential(credential)
-    calendar = load_calendar(api, args.start_date, args.end_date)
     tarifs = TarifRates()
 
     consumption = parse_consumption_csv(args.input_csv)
+    csv_dates = consumption["datetime"].dt.date
+    calendar = load_calendar(api, csv_dates.min(), csv_dates.max())
     enriched = run_full_simulation(consumption, calendar, tarifs)
 
     enriched.to_csv(args.output_csv, index=False, sep=";", decimal=",")
