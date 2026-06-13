@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
+from charset_normalizer import from_path
 
 
 def parse_consumption_csv(path: str | Path) -> pd.DataFrame:
@@ -23,8 +24,22 @@ def parse_consumption_csv(path: str | Path) -> pd.DataFrame:
         - `power_w`  : int (puissance moyenne sur le pas, en watts)
         - `nature`   : str (ex. "Réelle")
     """
-    raw = pd.read_csv(path, sep=";", encoding="utf-8")
+    raw = pd.read_csv(path, sep=";", encoding=_detect_encoding(path))
     return _build_clean_dataframe(_drop_consecutive_duplicates(raw))
+
+
+_CANDIDATE_ENCODINGS = ["utf_8", "cp1252", "latin_1"]
+
+
+def _detect_encoding(path: str | Path) -> str:
+    """Détecte l'encodage du fichier via charset_normalizer.
+
+    On restreint aux encodages plausibles pour ces sources (UTF-8 ou Windows/Latin-1) :
+    sans isolation, charset_normalizer confond parfois Latin-1 et mac_latin2 sur de
+    petits fichiers, ce qui corrompt les accents. Repli sur `utf-8` si rien ne sort.
+    """
+    best_guess = from_path(path, cp_isolation=_CANDIDATE_ENCODINGS).best()
+    return best_guess.encoding if best_guess else "utf_8"
 
 
 def _drop_consecutive_duplicates(df: pd.DataFrame) -> pd.DataFrame:
