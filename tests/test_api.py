@@ -92,7 +92,7 @@ def test_fetch_calendar_dispatches_on_content_type():
 
 def test_fetch_calendar_rejects_window_too_large():
     api = EdfTempoApi(access_token="tok")
-    with pytest.raises(ValueError, match="366"):
+    with pytest.raises(ValueError, match="365"):
         api.fetch_calendar(date(2020, 1, 1), date(2022, 1, 1))
 
 

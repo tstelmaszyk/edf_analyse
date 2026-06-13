@@ -10,7 +10,7 @@ from typing import Protocol
 
 from .api import CalendarDict
 
-MAX_WINDOW_DAYS = 366
+MAX_WINDOW_DAYS = 365
 
 
 class CalendarFetcher(Protocol):

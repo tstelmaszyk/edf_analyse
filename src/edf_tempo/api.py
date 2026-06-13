@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -77,14 +77,16 @@ class EdfTempoApi:
     def _request(self, start_date: date, end_date: date) -> requests.Response:
         if start_date > end_date:
             raise ValueError("start_date doit être ≤ end_date.")
-        if (end_date - start_date).days > 366:
-            raise ValueError("La plage doit faire au plus 366 jours.")
+        if (end_date - start_date).days > 365:
+            raise ValueError("La plage doit faire au plus 365 jours.")
         if end_date > date.today():
             raise ValueError("La date de fin est dans le futur.")
 
+        # L'API RTE traite end_date comme exclusif (borne midnight Paris) :
+        # on envoie le jour suivant pour rendre `end_date` inclusif côté appelant.
         params = {
             "start_date": _paris_midnight_iso(start_date),
-            "end_date": _paris_midnight_iso(end_date),
+            "end_date": _paris_midnight_iso(end_date + timedelta(days=1)),
             "fallback_status": "false",
         }
         headers = {"Authorization": f"Bearer {self.access_token}"}
