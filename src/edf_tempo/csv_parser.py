@@ -24,7 +24,13 @@ def parse_consumption_csv(path: str | Path) -> pd.DataFrame:
         - `power_w`  : int (puissance moyenne sur le pas, en watts)
         - `nature`   : str (ex. "Réelle")
     """
-    raw = pd.read_csv(path, sep=";", encoding=_detect_encoding(path))
+    encoding = _detect_encoding(path)
+    raw = pd.read_csv(
+        path,
+        sep=";",
+        encoding=encoding,
+        skiprows=_count_header_skiprows(path, encoding),
+    )
     return _build_clean_dataframe(_drop_consecutive_duplicates(raw))
 
 
@@ -40,6 +46,19 @@ def _detect_encoding(path: str | Path) -> str:
     """
     best_guess = from_path(path, cp_isolation=_CANDIDATE_ENCODINGS).best()
     return best_guess.encoding if best_guess else "utf_8"
+
+
+def _count_header_skiprows(path: str | Path, encoding: str) -> int:
+    """Compte les lignes à sauter avant la ligne d'en-tête `Date et heure...`.
+
+    Certains exports Enedis ajoutent un titre ("Récapitulatif...") et une ligne vide
+    avant l'en-tête réel ; sans skiprows, pandas prend le titre pour le header.
+    """
+    with open(path, encoding=encoding) as f:
+        for i, line in enumerate(f):
+            if line.lstrip().lower().startswith("date et heure"):
+                return i
+    return 0
 
 
 def _drop_consecutive_duplicates(df: pd.DataFrame) -> pd.DataFrame:
