@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from .api import EdfTempoApi, OAuthCredential
 from .calendar_loader import load_calendar
 from .csv_parser import parse_consumption_csv
-from .simulation import run_full_simulation
+from .simulation import compute_subscriptions, run_full_simulation
 from .tarifs import TarifRates
 
 
@@ -48,9 +48,18 @@ def main(argv: list[str] | None = None) -> int:
     enriched = run_full_simulation(consumption, calendar, tarifs)
 
     enriched.to_csv(args.output_csv, index=False, sep=";", decimal=",")
-    totals = enriched[["simu_base", "simu_tempo"]].sum(numeric_only=True)
+
+    energy = enriched[["simu_base", "simu_tempo"]].sum(numeric_only=True)
+    subs = compute_subscriptions(enriched, tarifs)
+    total_base = energy["simu_base"] + subs["base"]
+    total_tempo = energy["simu_tempo"] + subs["tempo"]
+
     print(enriched)
-    print(totals)
+    print()
+    print(f"{'':14}{'Base':>12}{'Tempo':>12}")
+    print(f"{'Énergie':14}{energy['simu_base']:>12.2f}{energy['simu_tempo']:>12.2f}")
+    print(f"{'Abonnement':14}{subs['base']:>12.2f}{subs['tempo']:>12.2f}")
+    print(f"{'TOTAL (€)':14}{total_base:>12.2f}{total_tempo:>12.2f}")
     return 0
 
 

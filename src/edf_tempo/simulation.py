@@ -79,11 +79,40 @@ def run_full_simulation(
     return simulate_tempo(with_base, tarifs)
 
 
+def subscription_cost(df: pd.DataFrame, monthly_price: float) -> float:
+    """Coût d'abonnement total au prorata-jour des mois couverts par le CSV.
+
+    Pour chaque mois calendaire touché, on facture
+    `(jours_couverts / jours_du_mois) × monthly_price`. Un CSV couvrant un mois
+    complet paie exactement `monthly_price`; un CSV couvrant 15 jours en février
+    paie `15/28 × monthly_price`.
+    """
+    if df.empty:
+        return 0.0
+    unique_days = df["datetime"].dt.normalize().drop_duplicates()
+    by_month = unique_days.groupby(unique_days.dt.to_period("M")).size()
+    prorata = sum(
+        count / period.days_in_month for period, count in by_month.items()
+    )
+    return prorata * monthly_price
+
+
+def compute_subscriptions(df: pd.DataFrame, tarifs: TarifRates) -> dict[str, float]:
+    """Renvoie les coûts d'abonnement Base / HPHC / Tempo pour la plage du CSV."""
+    return {
+        "base": subscription_cost(df, tarifs.base_subscription_month),
+        "hphc": subscription_cost(df, tarifs.hphc_subscription_month),
+        "tempo": subscription_cost(df, tarifs.tempo_subscription_month),
+    }
+
+
 __all__ = [
     "classify_period",
     "annotate",
     "simulate_base",
     "simulate_tempo",
     "run_full_simulation",
+    "subscription_cost",
+    "compute_subscriptions",
     "UNKNOWN_COLOR",
 ]

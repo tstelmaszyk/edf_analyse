@@ -11,9 +11,11 @@ from edf_tempo.simulation import (
     UNKNOWN_COLOR,
     annotate,
     classify_period,
+    compute_subscriptions,
     run_full_simulation,
     simulate_base,
     simulate_tempo,
+    subscription_cost,
 )
 from edf_tempo.tarifs import TarifRates
 
@@ -78,3 +80,59 @@ def test_run_full_simulation_pipes_everything(sample_df, tarifs, calendar):
     )
     # La 1re ligne : 1 kWh × prix BLUE HP.
     assert out["simu_tempo"].iloc[0] == pytest.approx(tarifs.tempo_blue_hp_kwh)
+
+
+# --- abonnements ------------------------------------------------------------
+
+
+def test_subscription_cost_empty_dataframe_is_zero():
+    df = pd.DataFrame({"datetime": pd.to_datetime([])})
+    assert subscription_cost(df, monthly_price=10.0) == 0.0
+
+
+def test_subscription_cost_full_month_charges_exactly_one_month():
+    # Tous les jours de janvier 2024 (31 jours) → exactement 1 mois.
+    days = pd.date_range("2024-01-01", "2024-01-31", freq="D")
+    df = pd.DataFrame({"datetime": days})
+    assert subscription_cost(df, monthly_price=12.0) == pytest.approx(12.0)
+
+
+def test_subscription_cost_prorata_partial_month():
+    # 14 jours de février 2024 (29 jours, année bissextile) → 14/29 × prix.
+    days = pd.date_range("2024-02-01", "2024-02-14", freq="D")
+    df = pd.DataFrame({"datetime": days})
+    expected = (14 / 29) * 10.0
+    assert subscription_cost(df, monthly_price=10.0) == pytest.approx(expected)
+
+
+def test_subscription_cost_spans_multiple_months():
+    # 31 jours de janvier + 15 jours de février 2024.
+    days = pd.date_range("2024-01-01", "2024-02-15", freq="D")
+    df = pd.DataFrame({"datetime": days})
+    expected = (31 / 31 + 15 / 29) * 9.0
+    assert subscription_cost(df, monthly_price=9.0) == pytest.approx(expected)
+
+
+def test_subscription_cost_dedupes_intraday_rows():
+    # Plusieurs pas de 30 min sur la même journée ne comptent qu'un jour.
+    df = pd.DataFrame(
+        {
+            "datetime": [
+                datetime(2024, 1, 1, 0, 0),
+                datetime(2024, 1, 1, 12, 0),
+                datetime(2024, 1, 1, 23, 30),
+            ]
+        }
+    )
+    # 1 jour / 31 jours × 31 € = 1 €.
+    assert subscription_cost(df, monthly_price=31.0) == pytest.approx(1.0)
+
+
+def test_compute_subscriptions_returns_all_three_offers(tarifs):
+    days = pd.date_range("2024-01-01", "2024-01-31", freq="D")
+    df = pd.DataFrame({"datetime": days})
+    subs = compute_subscriptions(df, tarifs)
+    assert set(subs.keys()) == {"base", "hphc", "tempo"}
+    assert subs["base"] == pytest.approx(tarifs.base_subscription_month)
+    assert subs["hphc"] == pytest.approx(tarifs.hphc_subscription_month)
+    assert subs["tempo"] == pytest.approx(tarifs.tempo_subscription_month)
