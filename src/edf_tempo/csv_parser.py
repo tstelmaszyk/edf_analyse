@@ -1,0 +1,58 @@
+"""Parser du CSV de conso 30 min téléchargé depuis le portail client Enedis.
+
+Format brut (séparateur `;`) :
+- Ligne d'en-tête : `Date et heure de relève...;Puissance atteinte (W);Nature...`
+- Puis alternance :
+    - une ligne `dd/mm/yyyy;;` qui annonce la date
+    - N lignes `HH:MM:SS;<watts>;<Nature>` pour les pas de 30 min de cette date
+- Bug connu : certaines lignes sont dupliquées consécutivement (à dédoublonner).
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+
+def parse_consumption_csv(path: str | Path) -> pd.DataFrame:
+    """Lit le CSV Enedis et renvoie un DataFrame avec colonnes propres.
+
+    Colonnes de sortie :
+        - `datetime` : pd.Timestamp (date + heure de la mesure)
+        - `power_w`  : int (puissance moyenne sur le pas, en watts)
+        - `nature`   : str (ex. "Réelle")
+    """
+    raw = pd.read_csv(path, sep=";", encoding="utf-8")
+    return _build_clean_dataframe(_drop_consecutive_duplicates(raw))
+
+
+def _drop_consecutive_duplicates(df: pd.DataFrame) -> pd.DataFrame:
+    """Supprime les lignes consécutives strictement identiques (bug d'export)."""
+    if df.empty:
+        return df
+    mask = (df != df.shift()).any(axis=1)
+    return df.loc[mask].reset_index(drop=True)
+
+
+def _build_clean_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+    """Fusionne les lignes-date et les lignes-heure en un DataFrame plat."""
+    date_col, power_col, nature_col = df.columns[0], df.columns[1], df.columns[2]
+
+    current_date: str | None = None
+    rows: list[dict] = []
+    for first, power, nature in zip(df[date_col], df[power_col], df[nature_col]):
+        text = "" if first is None else str(first)
+        if "/" in text:
+            current_date = text
+        elif ":" in text and current_date is not None:
+            dt = datetime.strptime(f"{current_date} {text}", "%d/%m/%Y %H:%M:%S")
+            rows.append(
+                {
+                    "datetime": dt,
+                    "power_w": int(power),
+                    "nature": str(nature),
+                }
+            )
+
+    return pd.DataFrame(rows, columns=["datetime", "power_w", "nature"])
