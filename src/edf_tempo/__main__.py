@@ -1,7 +1,7 @@
 """Point d'entrée CLI : `python -m edf_tempo <input.csv> <output.csv>`.
 
 Charge le calendrier Tempo sur la plage couverte par le CSV de conso, puis
-calcule les coûts Base et Tempo pas par pas et écrit le résultat enrichi.
+calcule les coûts Base / HP-HC / Tempo pas par pas et écrit le résultat enrichi.
 """
 from __future__ import annotations
 
@@ -14,14 +14,14 @@ from dotenv import load_dotenv
 from .api import EdfTempoApi, OAuthCredential
 from .calendar_loader import load_calendar
 from .csv_parser import parse_consumption_csv
-from .simulation import compute_subscriptions, run_full_simulation
+from .simulation import BaseSimulator, HPHCSimulator, TarifSimulator, TempoSimulator
 from .tarifs import TarifRates
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="edf_tempo",
-        description="Simule les coûts Base vs Tempo sur un export Enedis.",
+        description="Simule les coûts Base / HP-HC / Tempo sur un export Enedis.",
     )
     parser.add_argument("input_csv", type=Path, help="CSV Enedis 30 min")
     parser.add_argument("output_csv", type=Path, help="CSV enrichi à produire")
@@ -45,21 +45,30 @@ def main(argv: list[str] | None = None) -> int:
     consumption = parse_consumption_csv(args.input_csv)
     csv_dates = consumption["datetime"].dt.date
     calendar = load_calendar(api, csv_dates.min(), csv_dates.max())
-    enriched = run_full_simulation(consumption, calendar, tarifs)
 
+    simulators: list[TarifSimulator] = [
+        BaseSimulator(tarifs),
+        HPHCSimulator(tarifs),
+        TempoSimulator(tarifs, calendar),
+    ]
+    for sim in simulators:
+        sim.run(consumption)
+
+    enriched = consumption.copy()
+    for sim in simulators:
+        assert sim.detail is not None
+        own_cols = [c for c in sim.detail.columns if c not in enriched.columns]
+        enriched = enriched.join(sim.detail[own_cols])
     enriched.to_csv(args.output_csv, index=False, sep=";", decimal=",")
-
-    energy = enriched[["simu_base", "simu_tempo"]].sum(numeric_only=True)
-    subs = compute_subscriptions(enriched, tarifs)
-    total_base = energy["simu_base"] + subs["base"]
-    total_tempo = energy["simu_tempo"] + subs["tempo"]
 
     print(enriched)
     print()
-    print(f"{'':14}{'Base':>12}{'Tempo':>12}")
-    print(f"{'Énergie':14}{energy['simu_base']:>12.2f}{energy['simu_tempo']:>12.2f}")
-    print(f"{'Abonnement':14}{subs['base']:>12.2f}{subs['tempo']:>12.2f}")
-    print(f"{'TOTAL (€)':14}{total_base:>12.2f}{total_tempo:>12.2f}")
+    print(f"{'':10}{'Énergie':>12}{'Abonnement':>12}{'TOTAL':>12}")
+    for sim in simulators:
+        s = sim.summary()
+        print(
+            f"{s['name']:10}{s['energie']:>12.2f}{s['abonnement']:>12.2f}{s['total']:>12.2f}"
+        )
     return 0
 
 
